@@ -23,7 +23,7 @@
 #'   description). Area is not used for points.
 #' @return Invisibly returns `NULL`; files are written to `output_directory`.
 #' @export
-create_spaces_points <- function(
+create_spaces_points_static <- function(
     point_list,
     edges,
     cost_function,
@@ -124,5 +124,178 @@ create_spaces_points <- function(
     }
   }
   # nothing is returned because the files are saved
+  return(invisible(NULL))
+}
+
+
+#' Create gen3sis2 input files from points with optional moving geometry
+#'
+#' @param point_list Named list of numeric matrices, one per environmental
+#'   variable. Each matrix has columns `x`, `y`, followed by one column per
+#'   timestep, oldest first. Rows represent stable site IDs. The `x`, `y`
+#'   columns are reference coordinates; the `coords` argument is authoritative.
+#' @param coords Named list of n-by-2 numeric coordinate matrices (`x`, `y`).
+#'   Supply one matrix for static coordinates or one per timestep for dynamic
+#'   coordinates, in oldest-to-newest order. Each row represents the same ID.
+#' @param edges Named list of two-column matrices containing 1-based site
+#'   index pairs. A pair denotes a possible undirected connection; movement
+#'   costs are calculated separately for both directions. Supply one matrix
+#'   for static topology or one per timestep for dynamic topology.
+#' @param cost_function Function `(source, dest)` returning cost per distance
+#'   unit (or `Inf` for forbidden movement). Each argument contains `index`,
+#'   `coordinates`, `value`, and `habitable`.
+#' @param output_directory Directory for `spaces.rds` and distance matrices.
+#' @param full_dists Whether to also calculate full shortest-path matrices.
+#' @param overwrite_output Whether to replace an existing output directory.
+#' @param verbose Print progress.
+#' @param duration List with `from`, `to`, `by`, `unit`, matching the number of
+#'   environmental time columns. All time-dependent lists follow this order.
+#' @param geodynamic Whether to save matrices for every timestep. By default,
+#'   every timestep is calculated when more than one exists. Dynamic geometry
+#'   always forces timestep-specific matrices.
+#' @param crs CRS string, or `""` for Cartesian coordinates without a CRS.
+#'   Geographic distances use meters; Euclidean distances use coordinate units.
+#' @param ... Additional arguments passed to `create_spaces()`.
+#' @return Invisibly returns `NULL`; saves `spaces.rds` and distance matrices.
+#' @export
+create_spaces_points <- function(point_list, coords, edges, cost_function,
+                                 output_directory, full_dists = FALSE,
+                                 overwrite_output = FALSE, verbose = FALSE,
+                                 duration = list(from = 0, to = 0,
+                                                 by = 1, unit = "Myr"),
+                                 geodynamic = NULL, crs = "", ...) {
+
+  gen3sis2:::create_directories(output_directory, overwrite_output, full_dists)
+
+  timesteps <- paste0(seq(duration$from, duration$to, by = duration$by),
+                      duration$unit)
+  n <- nrow(coords[[1]])
+
+  compiled_env <- point_list
+  for (step in seq_along(timesteps)) {
+    # go through all environmental variables and check if any cells are non-habitable
+    habitable <- Reduce(`&`, lapply(point_list, function(x)
+      !is.na(x[, step + 2])))
+    for (name in names(compiled_env)) {
+      colnames(compiled_env[[name]])[step + 2] <- timesteps[step]
+      compiled_env[[name]][!habitable, step + 2] <- NA
+    }
+  }
+
+  # create_spaces may need to be updated to accommodate the check for geodynamic
+  if (length(coords) > 1 || length(edges) > 1) geodynamic <- TRUE
+
+  spaces <- gen3sis2::create_spaces(
+    env = compiled_env,
+    type = "points",
+    duration = duration,
+    area = list(extent = NULL,
+                total_area = NULL,
+                n_sites = n,
+                unit = NULL
+    ),
+    crs = crs,
+    cost_function = list(cost_function),
+    geodynamic = geodynamic,
+    type_spec = list(coords = coords, edges = edges),
+    ...
+  )
+  gen3sis2::check_spaces(spaces)
+  geodynamic <- spaces$meta$geodynamic
+  saveRDS(spaces, file.path(output_directory, "spaces.rds"))
+
+  get_distances_points(spaces, output_directory = output_directory,
+                       full_dists = full_dists)
+
+  return(invisible(NULL))
+}
+
+
+
+#' Reconstruct point movement distances for all timesteps
+#'
+#' @param spaces A gen3sis2 spaces object, including environmental matrices,
+#'   `meta$cost_function`, and point geometry in `meta$type_spec`.
+#' @param coords List of n-by-2 coordinate matrices. One element is reused
+#'   across timesteps; otherwise supply one per timestep, oldest first.
+#' @param edges List of two-column matrices of undirected, 1-based site pairs.
+#'   One element is reused across timesteps; otherwise one per timestep.
+#' @param cost_function Function `(source, dest)` giving cost per unit distance,
+#'   or `Inf` to prohibit movement. Defaults to the function stored in `spaces`.
+#' @param output_directory Directory for `distances_local` and `distances_full`.
+#' @param full_dists Whether to also compute full shortest-path matrices.
+#' @return Invisibly returns `NULL`; writes distance matrices to disk.
+#'   Matrix rows are destinations and columns are sources. Geographic distances
+#'   use meters; other coordinates use their native units.
+#' @export
+get_distances_points <- function(spaces,
+                                 coords = spaces$meta$type_spec$coords,
+                                 edges = spaces$meta$type_spec$edges,
+                                 cost_function = spaces$meta$cost_function[[1]],
+                                 output_directory,
+                                 full_dists = FALSE) {
+  n <- spaces$meta$area$n_sites
+  crs <- spaces$meta$crs
+  nts <- if (isTRUE(spaces$meta$geodynamic)) ncol(spaces$env[[1]]) - 2 else 1
+
+  dir.create(file.path(output_directory, "distances_local"),
+             recursive = TRUE, showWarnings = FALSE)
+  if (full_dists) {
+    dir.create(file.path(output_directory, "distances_full"),
+               recursive = TRUE, showWarnings = FALSE)
+  }
+
+  for (step in seq_len(nts)) {
+    xy <- as.matrix(coords[[if (length(coords) == 1) 1 else step]])
+    connections <- as.matrix(edges[[if (length(edges) == 1) 1 else step]])
+    connections <- unique(rbind(connections,
+                                connections[, 2:1, drop = FALSE]))
+
+    values <- do.call(cbind, lapply(spaces$env, function(x) x[, step + 2]))
+    colnames(values) <- names(spaces$env)
+    habitable <- stats::complete.cases(values)
+
+    if (nzchar(crs) && terra::is.lonlat(crs)) {
+      p1 <- terra::vect(xy[connections[, 1], , drop = FALSE], crs = crs)
+      p2 <- terra::vect(xy[connections[, 2], , drop = FALSE], crs = crs)
+      distances <- as.numeric(terra::distance(p1, p2,
+                                              pairwise = TRUE, unit = "m"))
+    } else {
+      distances <- sqrt(rowSums((xy[connections[, 1], , drop = FALSE] -
+                                   xy[connections[, 2], , drop = FALSE])^2))
+    }
+
+    costs <- numeric(nrow(connections))
+    for (k in seq_len(nrow(connections))) {
+      j <- connections[k, 1]  # source
+      i <- connections[k, 2]  # destination
+      source <- list(index = j, coordinates = xy[j, ],
+                     value = values[j, ], habitable = habitable[j])
+      dest <- list(index = i, coordinates = xy[i, ],
+                   value = values[i, ], habitable = habitable[i])
+      cost <- cost_function(source, dest)
+      if (is.infinite(cost)) next
+      costs[k] <- cost * distances[k]
+    }
+
+    distance_local <- Matrix::sparseMatrix(
+      i = connections[, 2], j = connections[, 1], x = costs,
+      dims = c(n, n)
+    )
+    distance_local <- Matrix::drop0(distance_local)
+    index <- nts - step
+    saveRDS(distance_local, file.path(output_directory, "distances_local",
+                                      paste0("distances_local_", index, ".rds")))
+
+    if (full_dists) {
+      outbound <- Matrix::t(distance_local)
+      dist_matrix <- gen3sis2:::get_distance_matrix(
+        which(habitable), n, outbound@p, outbound@i, outbound@x
+      )
+      saveRDS(dist_matrix, file.path(output_directory, "distances_full",
+                                     paste0("distances_full_", index, ".rds")))
+    }
+  }
+
   return(invisible(NULL))
 }
