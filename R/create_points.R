@@ -75,7 +75,7 @@ create_spaces_points <- function(
   saveRDS(gs, file.path(output_directory, "spaces.rds"))
 
   # a full edge table is created from the undirected matrix
-  # assymmetric dispersal is determined by the cost function instead
+  # asymmetric dispersal is determined by the cost function instead
   edges <- unique(rbind(as.matrix(edges), as.matrix(edges)[, 2:1]))
   # nzchar rejects empty crs'
   if (nzchar(crs) && terra::is.lonlat(crs)) {
