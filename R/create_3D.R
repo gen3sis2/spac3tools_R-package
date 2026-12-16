@@ -106,8 +106,8 @@ get_distances_3D <- function(spaces,
       # Match setup_distance_matrix() in simulation.R.
       dist_matrix <- gen3sis2:::get_distance_matrix(which(habitable), n,
                                          distance_local@p, distance_local@i,
-                                         distance_local@x,
-                                         Inf)
+                                         distance_local@x
+                                         )
       saveRDS(dist_matrix, file.path(output_directory, "distances_full",
                                      paste0("distances_full_", index, ".rds")))
       rm(dist_matrix)

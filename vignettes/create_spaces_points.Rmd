@@ -8,13 +8,14 @@ vignette: >
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+knitr::opts_chunk$set(eval = FALSE)
 ```
 
 In a point space, each site is a row of coordinates and each edge describes
 a possible connection between two site rows. Site IDs follow row order
-throughout the examples. The point builders in this version are accessed
-through the package namespace.
+throughout the examples. Run the code in order with a version of
+`spac3tools` that exports the point builders. Knitting displays the
+examples as code.
 
 The examples use a cost of 1 per unit distance between habitable sites.
 `Inf` blocks movement in the direction being evaluated. A site with a
@@ -48,7 +49,7 @@ edges <- rbind(c(1, 2), c(2, 3))
 environment <- list(temperature = data.frame(xy, present = c(12, 14, 15, 11)))
 static_dir <- tempfile("point-static-")
 
-create_spaces_points_static(
+spac3tools::create_spaces_points_static(
   point_list = environment,
   edges = edges,
   cost_function = unit_cost,
@@ -90,7 +91,7 @@ environment <- list(temperature = cbind(
 ))
 moving_dir <- tempfile("point-moving-")
 
-create_spaces_points(
+spac3tools::create_spaces_points(
   point_list = environment,
   coords = coords_by_time,
   edges = edges_by_time,
@@ -147,7 +148,7 @@ threshold, and site 4 is outside the radius of every other site.
 environment <- list(temperature = cbind(locations, present = c(12, 14, 15, 11)))
 radius_dir <- tempfile("point-radius-")
 
-create_spaces_points(
+spac3tools::create_spaces_points(
   point_list = environment,
   coords = list(locations),
   edges = list(radius_edges),
@@ -161,8 +162,8 @@ round(as.matrix(read_distances(radius_dir, "local")) / 1000, 2)
 round(as.matrix(read_distances(radius_dir, "full")) / 1000, 2)
 ```
 
-The displayed distances are in kilometres. The full distance from site 1
-to site 3 is about 4.45 km. The radius caps each single edge, so a route
+The final two expressions convert the distances to kilometres. The full
+distance from site 1 to site 3 is about 4.45 km. The radius caps each single edge, so a route
 along several edges can exceed the radius. If you have a list of coordinate
 matrices for moving sites, pass the whole list to `create_point_edges()`
 to get an edge list in the same timestep order.

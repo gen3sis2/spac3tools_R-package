@@ -21,9 +21,10 @@
 #'   across timesteps, or a logical override. `FALSE` uses the first timestep
 #'   for distances and warns if environmental values change.
 #' @param crs CRS string, or `""` for Cartesian coordinates with no CRS.
-#' @param ... Additional arguments for [create_spaces()] (author, source,
+#' @param ... Additional arguments for [gen3sis2::create_spaces()] (author, source,
 #'   description). Area is not used for points.
-#' @return Invisibly returns `NULL`; files are written to `output_directory`.
+#' @return Invisibly returns `NULL` and writes files to `output_directory`.
+#' @md
 #' @export
 create_spaces_points_static <- function(
     point_list,
@@ -37,7 +38,7 @@ create_spaces_points_static <- function(
     geodynamic = NULL,
     crs = "",
     ...
-    ) {
+) {
   # prepare directories
   gen3sis2:::create_directories(output_directory, overwrite_output, full_dists)
 
@@ -65,7 +66,7 @@ create_spaces_points_static <- function(
                 total_area = NULL,
                 n_sites = n,
                 unit = NULL
-                ),
+    ),
     crs = crs,
     cost_function = list(cost_function),
     geodynamic = point_geodynamic(geodynamic, point_list, length(timesteps)),
@@ -121,7 +122,7 @@ create_spaces_points_static <- function(
     if (full_dists) {
       outbound <- Matrix::t(distance_local)
       dist_matrix <- gen3sis2:::get_distance_matrix(which(habitable), n,
-                                         outbound@p, outbound@i, outbound@x)
+                                                    outbound@p, outbound@i, outbound@x)
       saveRDS(dist_matrix, file.path(output_directory, "distances_full",
                                      paste0("distances_full_", nts - step,
                                             ".rds")))
@@ -159,8 +160,9 @@ create_spaces_points_static <- function(
 #'   `FALSE` uses the first timestep for distances and warns if inputs change.
 #' @param crs CRS string, or `""` for Cartesian coordinates without a CRS.
 #'   Geographic distances use meters; Euclidean distances use coordinate units.
-#' @param ... Additional arguments passed to `create_spaces()`.
-#' @return Invisibly returns `NULL`; saves `spaces.rds` and distance matrices.
+#' @param ... Additional arguments passed to [gen3sis2::create_spaces()].
+#' @return Invisibly returns `NULL` and saves `spaces.rds` and distance matrices.
+#' @md
 #' @export
 create_spaces_points <- function(point_list, coords, edges, cost_function,
                                  output_directory, full_dists = FALSE,
@@ -198,7 +200,7 @@ create_spaces_points <- function(point_list, coords, edges, cost_function,
     crs = crs,
     cost_function = list(cost_function),
     geodynamic = point_geodynamic(geodynamic, point_list, length(timesteps),
-                                 coords, edges),
+                                  coords, edges),
     type_spec = list(coords = coords, edges = edges),
     ...
   )
