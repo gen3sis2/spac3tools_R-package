@@ -1,0 +1,168 @@
+---
+title: "Creating point spaces"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Creating point spaces}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+In a point space, each site is a row of coordinates and each edge describes
+a possible connection between two site rows. Site IDs follow row order
+throughout the examples. The point builders in this version are accessed
+through the package namespace.
+
+The examples use a cost of 1 per unit distance between habitable sites.
+`Inf` blocks movement in the direction being evaluated. A site with a
+missing environmental value is uninhabitable for that timestep.
+
+```{r common-settings}
+unit_cost <- function(source, dest) {
+  if (source$habitable && dest$habitable) 1 else Inf
+}
+
+read_distances <- function(directory, type, index = 0) {
+  folder <- paste0("distances_", type)
+  readRDS(file.path(directory, folder, paste0(folder, "_", index, ".rds")))
+}
+```
+
+Each builder writes `spaces.rds` and sparse local distance matrices.
+Set `full_dists = TRUE` to also write shortest-path matrices. Both use
+`[destination, source]` indexing. An absent local edge appears as zero,
+and an unreachable pair has an infinite full distance.
+
+## 1. Static points with supplied edges
+
+Four sites have fixed Cartesian coordinates. Connect sites 1 and 2, and
+sites 2 and 3. Each row of `edges` specifies an undirected pair. The builder
+evaluates the cost separately for both directions.
+
+```{r static-space}
+xy <- cbind(x = c(0, 3, 3, 9), y = c(0, 0, 4, 0))
+edges <- rbind(c(1, 2), c(2, 3))
+environment <- list(temperature = data.frame(xy, present = c(12, 14, 15, 11)))
+static_dir <- tempfile("point-static-")
+
+create_spaces_points_static(
+  point_list = environment,
+  edges = edges,
+  cost_function = unit_cost,
+  duration = list(from = 0, to = 0, by = 1, unit = "Myr"),
+  output_directory = static_dir,
+  full_dists = TRUE
+)
+```
+
+The static builder reads the coordinates from the `x` and `y` columns of
+the environmental data frame. Subsequent columns hold the values for each
+timestep. The single distance file of each type has index `0`.
+
+```{r static-distances}
+as.matrix(read_distances(static_dir, "local"))
+read_distances(static_dir, "full")
+```
+
+Travel from site 1 to site 3 covers 7 units through site 2, using edges of
+length 3 and 4. Site 4 has no connections, so its full distances to the
+other sites are infinite.
+
+## 2. Moving points with changing edges
+
+Use the same site IDs for two timesteps. At the second timestep, site 2
+moves from `(3, 0)` to `(6, 0)`. The 2–3 connection closes, and the 1–3
+and 2–4 connections open. Supply coordinate and edge lists in order from
+oldest to newest. The `x` and `y` columns in the environmental matrix hold
+reference coordinates, and `coords` supplies the coordinates used to
+calculate distances.
+
+```{r moving-space}
+xy_new <- xy
+xy_new[2, "x"] <- 6
+coords_by_time <- list(old = xy, new = xy_new)
+edges_by_time <- list(old = edges, new = rbind(c(1, 2), c(1, 3), c(2, 4)))
+environment <- list(temperature = cbind(
+  xy, old = c(12, 14, 15, 11), new = c(12, 14, 15, 11)
+))
+moving_dir <- tempfile("point-moving-")
+
+create_spaces_points(
+  point_list = environment,
+  coords = coords_by_time,
+  edges = edges_by_time,
+  cost_function = unit_cost,
+  duration = list(from = -1, to = 0, by = 1, unit = "Myr"),
+  output_directory = moving_dir,
+  full_dists = TRUE
+)
+```
+
+With the default `geodynamic = NULL`, the builder detects the changes and
+saves both sets of matrices. File indices count back from the newest
+timestep, so `1` is the older timestep and `0` is the newer one.
+
+```{r moving-distances}
+spaces <- readRDS(file.path(moving_dir, "spaces.rds"))
+spaces$meta$geodynamic
+
+local_old <- read_distances(moving_dir, "local", index = 1)
+local_new <- read_distances(moving_dir, "local", index = 0)
+full_old <- read_distances(moving_dir, "full", index = 1)
+full_new <- read_distances(moving_dir, "full", index = 0)
+
+rbind(
+  "Direct 1 to 2" = c(old = local_old[2, 1], new = local_new[2, 1]),
+  "Direct 2 to 3" = c(old = local_old[3, 2], new = local_new[3, 2]),
+  "Shortest path 2 to 3" = c(old = full_old[3, 2], new = full_new[3, 2]),
+  "Shortest path 1 to 4" = c(old = full_old[4, 1], new = full_new[4, 1])
+)
+```
+
+The direct 1–2 distance doubles from 3 to 6. The direct 2–3 connection
+disappears, and its shortest path grows from 4 to 11 via site 1. Site 4
+becomes reachable through site 2.
+
+## 3. Identify neighbours from a radius
+
+When you start with coordinates and no edge list, use `create_point_edges()`
+to construct it before calling the builder. The radius is inclusive and
+uses metres for longitude/latitude coordinates. Use the same CRS in the
+edge search and the builder.
+
+```{r radius-edges}
+locations <- cbind(x = c(0, 0.02, 0.02, 0.10), y = c(0, 0, 0.02, 0))
+crs <- "EPSG:4326"
+radius_edges <- spac3tools::create_point_edges(locations, radius = 2500, crs = crs)
+radius_edges
+```
+
+A 2,500 m radius connects 1–2 and 2–3. The 1–3 separation exceeds the
+threshold, and site 4 is outside the radius of every other site.
+
+```{r radius-space}
+environment <- list(temperature = cbind(locations, present = c(12, 14, 15, 11)))
+radius_dir <- tempfile("point-radius-")
+
+create_spaces_points(
+  point_list = environment,
+  coords = list(locations),
+  edges = list(radius_edges),
+  cost_function = unit_cost,
+  crs = crs,
+  output_directory = radius_dir,
+  full_dists = TRUE
+)
+
+round(as.matrix(read_distances(radius_dir, "local")) / 1000, 2)
+round(as.matrix(read_distances(radius_dir, "full")) / 1000, 2)
+```
+
+The displayed distances are in kilometres. The full distance from site 1
+to site 3 is about 4.45 km. The radius caps each single edge, so a route
+along several edges can exceed the radius. If you have a list of coordinate
+matrices for moving sites, pass the whole list to `create_point_edges()`
+to get an edge list in the same timestep order.
