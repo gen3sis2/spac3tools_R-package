@@ -1,0 +1,121 @@
+
+---
+title: "Creating three-dimensional spaces"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Creating three-dimensional spaces}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+A three-dimensional space works much like a raster, except that each cell
+has a vertical position as well. This example creates a cube with a
+simple temperature gradient. The resulting space is used in the next
+vignette, *Running a simulation in three dimensions*.
+
+## Defining the grid
+
+Start with nine cells along each axis. Coordinates are Cartesian and all
+three axes use the same (arbitrary) distance unit.
+
+```{r cube-grid}
+x <- y <- z <- 0:8
+coords <- expand.grid(x = x, y = y, z = z)
+nrow(coords)
+```
+
+The order of the rows matters: `expand.grid()` varies x fastest, followed
+by y and z. Each row represents a unique voxel, even when its horizontal
+coordinates are shared with cells above or below it.
+
+## Adding an environmental gradient
+
+Temperature increases along y and decreases with height (z). There is no
+variation along x.
+
+```{r cube-temperature}
+temperature <- 20 + 0.5 * coords$y - 0.75 * coords$z
+range(temperature)
+
+temperature_grid <- array(temperature, dim = c(9, 9, 9))
+image(y, z, temperature_grid[5, , ],
+      xlab = "y", ylab = "z", main = "Temperature (degrees C)")
+```
+
+For this example, the environment remains unchanged over 51 timesteps.
+Each environmental variable is supplied as a numeric matrix with one row
+per voxel (i.e. a 3D pixel) and one column per timestep, ordered from oldest to youngest.
+Do not include coordinate columns in `voxel_list`.
+
+```{r cube-environment}
+duration <- list(from = -5, to = 0, by = 0.1, unit = "Myr")
+times <- seq(duration$from, duration$to, by = duration$by)
+
+voxel_list <- list(
+  temperature = matrix(temperature, nrow = nrow(coords),
+                       ncol = length(times))
+)
+```
+
+## Creating the space
+
+The cost function returns a cost per coordinate unit. The function below
+allows movement between all habitable neighbours at equal resistance.
+Returning `Inf` removes a connection from the movement graph. This is irrelevant 
+here because of our cube-shaped spaces object, but users should evaluate if they 
+are modelling a non-cube shaped lake.
+
+```{r cube-cost}
+cost_function <- function(source, dest) {
+  if (!all(source$habitable, dest$habitable)) return(Inf)
+  return(1)
+}
+```
+
+With `directions = 6`, voxels share connections only through their faces.
+The alternatives, 18 and 26, also permit diagonal connections. Edge
+lengths are calculated in three dimensions.
+
+The following functions incorporated in spac3tools create the 3D spaces object.
+A temporary directory is created, but users can respecify where the output is stored.
+
+```{r cube-create, eval=FALSE}
+library(gen3sis2)
+tmpdr <- tempdir()
+cube_dir <- file.path(tmpdr, "3D-examples", "cube")
+create_spaces_3D(
+  voxel_list = voxel_list, x = x, y = y, z = z,
+  cost_function = cost_function, directions = 6,
+  duration = duration, geodynamic = FALSE,
+  output_directory = cube_dir, full_dists = TRUE
+)
+```
+
+## Inspecting the result
+
+```{r cube-inspect, eval=FALSE}
+spaces <- readRDS(file.path(cube_dir, "spaces.rds"))
+spaces$meta$type_spec
+
+distance_local <- readRDS(file.path(
+  cube_dir, "distances_local", "distances_local_0.rds"
+))
+
+dim(distance_local)
+distance_local[82, 1]
+```
+
+The local matrix has 729 rows and columns. Cells 1 and 82 share x and y
+but differ by one unit in z, so their movement cost is 1. The environmental
+matrices retain two reference coordinate columns for compatibility;
+`meta$type_spec` holds the authoritative three-dimensional grid.
+
+Only one set of distance matrices is needed because the space is static.
+Multiple environmental timesteps do not make a space geodynamic. Set
+`geodynamic = TRUE` if movement costs or habitat availability vary through
+time. To rebuild the matrices, use `get_distances_3D()` with the saved
+spaces object. Keep the output directory for the next vignette.

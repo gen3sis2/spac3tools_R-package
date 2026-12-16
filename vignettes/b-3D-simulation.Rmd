@@ -1,0 +1,119 @@
+
+---
+title: "Running a simulation in three dimensions"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Running a simulation in three dimensions}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+In *Creating three-dimensional spaces*, a temperature gradient was built
+across a 9 x 9 x 9 cube. This example uses that space to explore parapatric
+speciation: divergence between populations that need not be completely
+geographically isolated.
+
+## Preparing the inputs
+
+At the moment, this example assumes a development installation combining the 3D space
+functions with the parapatric speciation implementation from the
+[`sympatric_speciation_refrac` branch](https://github.com/gen3sis2/gen3sis2_R-package/tree/sympatric_speciation_refrac).
+Run the chunks interactively from the same working directory as the first
+vignette.
+
+```{r input}
+# devtools::install_github(repo = "gen3sis2/gen3sis2_R-package@sympatric_speciation_refrac", dependencies = FALSE, build_vignettes = FALSE, force = T)
+library(gen3sis2)
+spaces <- readRDS(file.path(cube_dir, "spaces.rds"))
+```
+
+## Choosing a configuration
+
+The speciation branch currently contains an example config that allows for parapatric speciation. 
+Use this as a starting point for the simulation.
+
+```{r find-config}
+config_root <- system.file(package = "gen3sis2")
+config_file <- list.files(config_root,
+                      pattern = "Parapatric_RF_1b.R",
+                      recursive = TRUE, full.names = TRUE
+                      )
+config_file
+```
+
+Choose the appropriate file from the result (or specify its path in the
+checkout). The exact config filename and parapatric settings are
+branch-dependent; this vignette does not define a replacement speciation
+model.
+
+```{r copy-config}
+cube_config <- file.path(tmpdr, "3D-examples", "config_cube.R")
+file.copy(config_file, cube_config, overwrite = TRUE)
+file.edit(cube_config)
+```
+
+Before running the simulation, adapt the copy to the cube:
+
+- Initialise the ancestor in a suitable set of voxel IDs, rather than
+  selecting locations from geographic coordinates. For instance, the
+  central voxel has ID 365. Retain the configuration's trait names and
+  initialise thermal traits consistently with the scaling above.
+- Adjust dispersal to the cube's units: a cost of 1 reaches an adjacent
+  face, and a cost of 2 can reach cells two face steps away. Retain the
+  parapatric divergence mechanism, but check its connectivity and
+  divergence parameters against this distance scale.
+- Disable observer calls to two-dimensional range and richness plots;
+  retain numerical and phylogenetic outputs.
+
+For example, the following are possible replacements for the duration and
+fixed dispersal settings **in the copied configuration file**. They are
+illustrative, not tuned to guarantee speciation.
+
+```{r config-settings}
+duration <- list(from = NA, to = NA, by = 1, unit = "timestep")
+
+get_dispersal_values <- function(n, species, space, config) {
+  return(rep(2, n))
+}
+```
+
+The last point matters because different voxels can have the same x and y
+coordinates. Population identity is given by the voxel ID, not by the
+horizontal coordinates. A configuration that explicitly uses coordinates
+for ecology or speciation must be adapted to use the 3D geometry.
+
+## Running the simulation
+
+```{r simulate}
+sim <- run_simulation(
+  config = cube_config,
+  space = cube_dir,
+  output_directory = file.path("3D-examples", "cube_simulation"),
+  verbose = 0
+)
+
+plot_summary(sim)
+```
+
+## Interpreting the simulation
+
+The cube has no physical barriers. Any divergence is therefore driven by
+the configured dispersal, ecology and speciation processes, rather than
+by a changing landscape. A temperature gradient alone does not guarantee
+speciation. It must affect fitness through the evolving thermal traits,
+and the speciation mechanism must permit divergence under the resulting
+connectivity.
+
+A useful comparison is to run the same configuration on a cube with
+uniform temperature, keeping the seed and other parameters unchanged.
+Repeat both scenarios with different seeds before drawing conclusions.
+Inspect population distributions by voxel ID or by depth slices rather
+than using a conventional map.
+
+This is a workflow example, not a calibrated parameter set or a guarantee
+that the supplied parapatric config will produce speciation in the cube.
+The copied config must be checked before execution.

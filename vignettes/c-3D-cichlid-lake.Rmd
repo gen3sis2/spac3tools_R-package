@@ -1,0 +1,138 @@
+
+---
+title: "Creating a three-dimensional lake for cichlid simulations"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Creating a three-dimensional lake for cichlid simulations}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+A cube is useful for testing a model, but lake inhabitants occupy an
+irregular volume. This example constructs a coarse, elongated lake
+inspired by Lake Malawi. The bathymetry and environmental profiles are
+synthetic; the aim is to demonstrate how to prepare a space for studying
+cichlid diversification, not to reproduce the actual lake.
+
+## Defining the lake basin
+
+All coordinates are in metres. The grid has 10 km by 25 km horizontal
+cells and 25 m vertical cells. Only the upper 200 m are represented,
+assuming that this is the potentially habitable water column.
+
+```{r lake-grid}
+x <- seq(-30000, 30000, by = 10000)
+y <- seq(-275000, 275000, by = 25000)
+z <- seq(-187.5, -12.5, by = 25)
+coords <- expand.grid(x = x, y = y, z = z)
+depth <- -coords$z
+
+# Elliptical basin, deepest towards its centre.
+r2 <- (coords$x / 35000)^2 + (coords$y / 285000)^2
+bottom_depth <- 700 * pmax(0, 1 - r2)
+habitable <- depth <= bottom_depth
+
+c(total = nrow(coords), habitable = sum(habitable))
+```
+
+Keep all rows in the grid, including those outside the water. Removing
+rows would break the correspondence between grid positions and voxel IDs.
+Instead, set environmental values to `NA` at uninhabitable sites.
+
+## Adding environmental gradients
+
+Temperature decreases across a thermocline. Light becomes weaker with
+depth, and its spectral composition changes because wavelengths are
+attenuated at different rates. Here, two illustrative light bands are
+used, rather than a measured optical profile.
+
+```{r lake-environment}
+temperature <- 26 - 4 * plogis((depth - 50) / 12)
+blue <- exp(-0.02 * depth)
+red <- exp(-0.05 * depth)
+light_intensity <- (blue + red) / 2
+blue_fraction <- blue / (blue + red)
+
+env <- list(temperature = temperature,
+            light_intensity = light_intensity,
+            blue_fraction = blue_fraction)
+
+env <- lapply(env, function(v) {
+  v[!habitable] <- NA_real_
+  return(v)
+})
+
+# Longitudinal section through the middle of the lake.
+temp_grid <- array(env$temperature, dim = c(length(x), length(y), length(z)))
+image(y / 1000, z, temp_grid[which(x == 0), , ],
+      xlab = "Distance along lake (km)", ylab = "Elevation (m)",
+      main = "Temperature (degrees C)")
+```
+
+Temperature and the light environment are plausible axes of ecological
+divergence. For example, differences in underwater light have been linked
+to visual adaptation and mate choice in cichlids (Seehausen et al., 2008,
+[doi:10.1038/nature07285](https://doi.org/10.1038/nature07285)). That study
+concerns Lake Victoria; the optical profiles here are not estimates for
+Lake Malawi. These depth-dependent variables are correlated and should
+not be interpreted as independent niche axes.
+
+## Creating the space
+
+As before, use a static environment over several timesteps. The cost
+function returns 1/1000 per metre so the movement costs are expressed in
+kilometres. Substrate and other non-habitat are impermeable.
+
+```{r lake-input}
+duration <- list(from = -5, to = 0, by = 0.1, unit = "Myr")
+times <- seq(duration$from, duration$to, by = duration$by)
+voxel_list <- lapply(env, function(v) {
+  return(matrix(v, nrow = nrow(coords), ncol = length(times)))
+})
+
+cost_function <- function(source, dest) {
+  if (!all(source$habitable, dest$habitable)) return(Inf)
+  return(1 / 1000)
+}
+```
+
+The following requires the development implementation of
+`create_spaces_3D()` and support for `meta$type = "3D"`. Six neighbours
+avoid diagonal shortcuts through the substrate.
+
+```{r lake-create, eval=FALSE}
+library(gen3sis2)
+
+create_spaces_3D(
+  voxel_list = voxel_list, x = x, y = y, z = z,
+  cost_function = cost_function, directions = 6,
+  duration = duration, geodynamic = FALSE,
+  output_directory = file.path("3D-examples", "lake"),
+  full_dists = FALSE
+)
+```
+
+Only local distances are written here. The current simulation engine may
+still construct a dense full-distance matrix during a simulation, so
+`full_dists = FALSE` does not remove the quadratic memory requirement.
+
+## From a lake to a model of radiation
+
+The space supplies environmental conditions and movement costs, not
+speciation mechanisms. To model ecological divergence, a configuration
+must connect temperature and light to evolving traits and fitness. The
+parapatric configuration in the previous vignette would need extending
+for additional light-related traits; it does not automatically implement
+sensory-driven mate choice.
+
+The horizontal cells are intentionally large, so shoreline fragmentation
+and rocky reefs are not resolved. Vertical movement is also much cheaper
+than horizontal movement under the simple distance-based cost function.
+This may be undesirable for particular cichlid populations, and can be
+modified through the cost function. A realistic radiation experiment
+would require better bathymetry, species-relevant ecological gradients,
+and an explicit hypothesis about dispersal and reproductive isolation.
