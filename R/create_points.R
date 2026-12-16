@@ -17,7 +17,9 @@
 #' @param verbose Print progress.
 #' @param duration List `from`, `to`, `by`, `unit`, matching the timestep
 #'   columns of `point_list`, e.g. `list(from=-1,to=0,by=1,unit="Myr")`.
-#' @param geodynamic `NULL` to infer from environmental values, or a logical.
+#' @param geodynamic `NULL` to infer from changes in environmental values
+#'   across timesteps, or a logical override. `FALSE` uses the first timestep
+#'   for distances and warns if environmental values change.
 #' @param crs CRS string, or `""` for Cartesian coordinates with no CRS.
 #' @param ... Additional arguments for [create_spaces()] (author, source,
 #'   description). Area is not used for points.
@@ -66,7 +68,7 @@ create_spaces_points_static <- function(
                 ),
     crs = crs,
     cost_function = list(cost_function),
-    geodynamic = geodynamic,
+    geodynamic = point_geodynamic(geodynamic, point_list, length(timesteps)),
     type_spec = list(connections = "edges"),
     ...
   )
@@ -78,7 +80,9 @@ create_spaces_points_static <- function(
   # asymmetric dispersal is determined by the cost function instead
   edges <- unique(rbind(as.matrix(edges), as.matrix(edges)[, 2:1]))
   # nzchar rejects empty crs'
-  if (nzchar(crs) && terra::is.lonlat(crs)) {
+  if (nrow(edges) == 0) {
+    distances <- numeric()
+  } else if (nzchar(crs) && terra::is.lonlat(crs)) {
     p1 <- terra::vect(coords[edges[, 1], , drop = FALSE], crs = crs)
     p2 <- terra::vect(coords[edges[, 2], , drop = FALSE], crs = crs)
     distances <- as.numeric(terra::distance(p1, p2, pairwise = TRUE, unit = "m"))
@@ -117,7 +121,7 @@ create_spaces_points_static <- function(
     if (full_dists) {
       outbound <- Matrix::t(distance_local)
       dist_matrix <- gen3sis2:::get_distance_matrix(which(habitable), n,
-                                         outbound@p, outbound@i, outbound@x, Inf)
+                                         outbound@p, outbound@i, outbound@x)
       saveRDS(dist_matrix, file.path(output_directory, "distances_full",
                                      paste0("distances_full_", nts - step,
                                             ".rds")))
@@ -150,9 +154,9 @@ create_spaces_points_static <- function(
 #' @param verbose Print progress.
 #' @param duration List with `from`, `to`, `by`, `unit`, matching the number of
 #'   environmental time columns. All time-dependent lists follow this order.
-#' @param geodynamic Whether to save matrices for every timestep. By default,
-#'   every timestep is calculated when more than one exists. Dynamic geometry
-#'   always forces timestep-specific matrices.
+#' @param geodynamic `NULL` to infer from changes in environmental values,
+#'   coordinates, or topology across timesteps, or a logical override.
+#'   `FALSE` uses the first timestep for distances and warns if inputs change.
 #' @param crs CRS string, or `""` for Cartesian coordinates without a CRS.
 #'   Geographic distances use meters; Euclidean distances use coordinate units.
 #' @param ... Additional arguments passed to `create_spaces()`.
@@ -182,9 +186,6 @@ create_spaces_points <- function(point_list, coords, edges, cost_function,
     }
   }
 
-  # create_spaces may need to be updated to accommodate the check for geodynamic
-  if (length(coords) > 1 || length(edges) > 1) geodynamic <- TRUE
-
   spaces <- gen3sis2::create_spaces(
     env = compiled_env,
     type = "points",
@@ -196,12 +197,12 @@ create_spaces_points <- function(point_list, coords, edges, cost_function,
     ),
     crs = crs,
     cost_function = list(cost_function),
-    geodynamic = geodynamic,
+    geodynamic = point_geodynamic(geodynamic, point_list, length(timesteps),
+                                 coords, edges),
     type_spec = list(coords = coords, edges = edges),
     ...
   )
   gen3sis2::check_spaces(spaces)
-  geodynamic <- spaces$meta$geodynamic
   saveRDS(spaces, file.path(output_directory, "spaces.rds"))
 
   get_distances_points(spaces, output_directory = output_directory,
@@ -210,6 +211,44 @@ create_spaces_points <- function(point_list, coords, edges, cost_function,
   return(invisible(NULL))
 }
 
+
+
+point_geodynamic <- function(geodynamic, point_list, n_steps, coords = NULL,
+                             edges = NULL) {
+  if (isTRUE(geodynamic)) return(TRUE)
+
+  same_values <- function(x, y) {
+    isTRUE(all.equal(x, y, tolerance = 0, check.attributes = FALSE))
+  }
+  changes_over_time <- function(x, normalise = identity) {
+    if (length(x) < 2) return(FALSE)
+
+    first <- normalise(x[[1]])
+    any(vapply(x[-1], function(step) !same_values(first, normalise(step)),
+               logical(1)))
+  }
+  environment_changes <- any(vapply(point_list, function(x) {
+    any(vapply(seq_len(n_steps)[-1], function(step) {
+      !same_values(x[, 3], x[, step + 2])
+    }, logical(1)))
+  }, logical(1)))
+  coordinates_change <- changes_over_time(coords)
+  topology_changes <- changes_over_time(edges, function(x) {
+    x <- as.matrix(x)
+    pairs <- unique(cbind(pmin(x[, 1], x[, 2]), pmax(x[, 1], x[, 2])))
+    pairs[order(pairs[, 1], pairs[, 2]), , drop = FALSE]
+  })
+
+  changes <- c("environmental values" = environment_changes,
+               "coordinates" = coordinates_change,
+               "topology" = topology_changes)
+  if (is.null(geodynamic)) return(any(changes))
+  if (identical(geodynamic, FALSE) && any(changes)) {
+    warning("geodynamic = FALSE uses first-timestep distances despite changes in ",
+            paste(names(changes)[changes], collapse = ", "), ".", call. = FALSE)
+  }
+  geodynamic
+}
 
 
 #' Reconstruct point movement distances for all timesteps
@@ -255,7 +294,9 @@ get_distances_points <- function(spaces,
     colnames(values) <- names(spaces$env)
     habitable <- stats::complete.cases(values)
 
-    if (nzchar(crs) && terra::is.lonlat(crs)) {
+    if (nrow(connections) == 0) {
+      distances <- numeric()
+    } else if (nzchar(crs) && terra::is.lonlat(crs)) {
       p1 <- terra::vect(xy[connections[, 1], , drop = FALSE], crs = crs)
       p2 <- terra::vect(xy[connections[, 2], , drop = FALSE], crs = crs)
       distances <- as.numeric(terra::distance(p1, p2,
