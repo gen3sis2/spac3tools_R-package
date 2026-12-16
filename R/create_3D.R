@@ -13,8 +13,9 @@
 #' @param directions Neighborhood size: 6 (faces), 18 (faces and edges),
 #'   or 26 (faces, edges and corners).
 #' @param duration List with from, to, by and unit, matching timestep columns.
-#' @param geodynamic Logical or NULL for automatic habitability-based detection.
-#'   Set TRUE if changing environmental values affect movement costs.
+#' @param geodynamic Logical override or NULL to infer from changes in
+#'   environmental values or habitability. FALSE uses first-timestep distances
+#'   and warns if the environment changes.
 #' @param full_dists Whether to precompute full shortest-path matrices.
 #' @param overwrite_output Whether to replace an existing output directory.
 #' @param verbose Print progress.
@@ -42,16 +43,13 @@ create_spaces_3D <- function(voxel_list, x, y, z, cost_function,
     return(v)
   })
 
-  # Avoid the existing single-timestep dimension-dropping issue.
-  if (is.null(geodynamic) && length(timesteps) == 1) geodynamic <- FALSE
-
   spaces <- gen3sis2::create_spaces(
     env = compiled_env, type = "3D", duration = duration,
     area = list(extent = c(xmin = min(x), xmax = max(x),
                            ymin = min(y), ymax = max(y)),
                 total_area = NULL, n_sites = n, unit = NULL),
     crs = "", cost_function = list(cost_function),
-    geodynamic = geodynamic,
+    geodynamic = resolve_spaces_geodynamic(geodynamic, compiled_env, length(timesteps)),
     type_spec = list(x = x, y = y, z = z, directions = directions), ...
   )
   check_spaces(spaces)
@@ -71,6 +69,8 @@ create_spaces_3D <- function(voxel_list, x, y, z, cost_function,
 #' @param verbose Print progress.
 #' @return Invisibly returns NULL; writes distance matrices using reverse
 #'   timestep numbering. Static spaces use the first timestep only.
+#'   Local matrices use [destination, source]. Full matrices use
+#'   [source, destination], with rows and columns named by habitable site ID.
 #' @export
 get_distances_3D <- function(spaces,
                              cost_function = spaces$meta$cost_function[[1]],
@@ -142,6 +142,10 @@ get_local_distances_3D <- function(coords, grid_dim, values, habitable,
                     "26" = offsets,
                     stop("directions must be 6, 18 or 26"))
 
+  # Retain environmental names even when there is only one variable.
+  site_values <- lapply(seq_len(n), function(i) {
+    stats::setNames(values[i, ], colnames(values))
+  })
   connections <- vector("list", nrow(offsets))
   for (k in seq_len(nrow(offsets))) {
     offset <- offsets[k, ]
@@ -162,9 +166,9 @@ get_local_distances_3D <- function(coords, grid_dim, values, habitable,
       s <- from[j]
       d <- to[j]
       source <- list(index = s, coordinates = coords[s, ],
-                     value = values[s, ], habitable = habitable[s])
+                     value = site_values[[s]], habitable = habitable[s])
       dest <- list(index = d, coordinates = coords[d, ],
-                   value = values[d, ], habitable = habitable[d])
+                   value = site_values[[d]], habitable = habitable[d])
       cost <- cost_function(source, dest)
       if (cost == Inf) next
       costs[j] <- cost * distances[j]

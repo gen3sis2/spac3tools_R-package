@@ -69,7 +69,7 @@ create_spaces_points_static <- function(
     ),
     crs = crs,
     cost_function = list(cost_function),
-    geodynamic = point_geodynamic(geodynamic, point_list, length(timesteps)),
+    geodynamic = resolve_spaces_geodynamic(geodynamic, point_list, length(timesteps)),
     type_spec = list(connections = "edges"),
     ...
   )
@@ -199,8 +199,8 @@ create_spaces_points <- function(point_list, coords, edges, cost_function,
     ),
     crs = crs,
     cost_function = list(cost_function),
-    geodynamic = point_geodynamic(geodynamic, point_list, length(timesteps),
-                                  coords, edges),
+    geodynamic = resolve_spaces_geodynamic(geodynamic, point_list, length(timesteps),
+                                           coords, edges),
     type_spec = list(coords = coords, edges = edges),
     ...
   )
@@ -215,8 +215,8 @@ create_spaces_points <- function(point_list, coords, edges, cost_function,
 
 
 
-point_geodynamic <- function(geodynamic, point_list, n_steps, coords = NULL,
-                             edges = NULL) {
+resolve_spaces_geodynamic <- function(geodynamic, env, n_steps, coords = NULL,
+                                      edges = NULL) {
   if (isTRUE(geodynamic)) return(TRUE)
 
   same_values <- function(x, y) {
@@ -229,7 +229,7 @@ point_geodynamic <- function(geodynamic, point_list, n_steps, coords = NULL,
     any(vapply(x[-1], function(step) !same_values(first, normalise(step)),
                logical(1)))
   }
-  environment_changes <- any(vapply(point_list, function(x) {
+  environment_changes <- any(vapply(env, function(x) {
     any(vapply(seq_len(n_steps)[-1], function(step) {
       !same_values(x[, 3], x[, step + 2])
     }, logical(1)))

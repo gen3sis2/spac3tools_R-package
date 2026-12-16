@@ -26,6 +26,8 @@ get_distances_3D(
 \value{
 Invisibly returns NULL; writes distance matrices using reverse
   timestep numbering. Static spaces use the first timestep only.
+  Local matrices use [destination, source]. Full matrices use
+  [source, destination], with rows and columns named by habitable site ID.
 }
 \description{
 Reconstruct movement matrices for a three-dimensional grid

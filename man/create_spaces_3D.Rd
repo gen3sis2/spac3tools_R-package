@@ -40,8 +40,9 @@ or 26 (faces, edges and corners).}
 
 \item{duration}{List with from, to, by and unit, matching timestep columns.}
 
-\item{geodynamic}{Logical or NULL for automatic habitability-based detection.
-Set TRUE if changing environmental values affect movement costs.}
+\item{geodynamic}{Logical override or NULL to infer from changes in
+environmental values or habitability. FALSE uses first-timestep distances
+and warns if the environment changes.}
 
 \item{full_dists}{Whether to precompute full shortest-path matrices.}
 

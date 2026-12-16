@@ -84,10 +84,9 @@ The following functions incorporated in spac3tools create the 3D spaces object.
 A temporary directory is created, but users can respecify where the output is stored.
 
 ```{r cube-create, eval=FALSE}
-library(gen3sis2)
 tmpdr <- tempdir()
 cube_dir <- file.path(tmpdr, "3D-examples", "cube")
-create_spaces_3D(
+spac3tools::create_spaces_3D(
   voxel_list = voxel_list, x = x, y = y, z = z,
   cost_function = cost_function, directions = 6,
   duration = duration, geodynamic = FALSE,
@@ -114,8 +113,8 @@ but differ by one unit in z, so their movement cost is 1. The environmental
 matrices retain two reference coordinate columns for compatibility;
 `meta$type_spec` holds the authoritative three-dimensional grid.
 
-Only one set of distance matrices is needed because the space is static.
-Multiple environmental timesteps do not make a space geodynamic. Set
-`geodynamic = TRUE` if movement costs or habitat availability vary through
-time. To rebuild the matrices, use `get_distances_3D()` with the saved
-spaces object. Keep the output directory for the next vignette.
+Only one set of distance matrices is needed because the environment is
+constant. By default, changes in environmental values or habitability
+trigger a set of matrices for every timestep. To rebuild the matrices, use
+`get_distances_3D()` with the saved spaces object. Keep the output
+directory for the next vignette.
