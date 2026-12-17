@@ -60,7 +60,14 @@ To ease this process, `spac3tools` features the function `data_raster_to_h3`, wh
 -   `res`: an H3 resolution
 -   `raster_list`: a named list of rasters in the same format as used in `gen3sis2::create_spaces_raster`
 
-Users must provide `h3_address` *or* `res`. In case of a set of H3 addresses is passed, the function will extract data from the rasters at the centroid of the cells. If a resolution is provided, the function will try to extract data for *all global cells at the given resolution*. The `raster_list` follows the same format as the one used in `gen3sis::create_spaces_raster`.
+Supply H3 addresses to set the domain and row order, or use `res` to
+generate a global grid. For regional coverage, select H3 addresses before extraction.
+Every environmental table contains the same H3 rows and uses `NA` where
+its raster lacks coverage.
+
+The default `method = "centroid"` samples each cell centre. Use
+`method = "area_weighted"` to average numeric raster values over each
+H3 polygon, weighting by exact overlap and raster cell area.
 
 Let's follow an example. First, load some raster data:
 
@@ -106,10 +113,15 @@ h3_list <- data_raster_to_h3(h3_address = south_america_cells, raster_list = ras
 head(h3_list$temperature)
 ```
 
-It is also possible to provide just an H3 resolution. In this case, the function will try to extract data for all global cells, but will use only the ones within rasters' extent:
+To use resolution 2 in this region, generate the H3 addresses from the
+temperature raster's footprint before extracting values.
 
 ```{r}
-h3_list_res <- data_raster_to_h3(res = 2, raster_list = raster_list)
+region <- terra::as.polygons(terra::ext(temperature_raster),
+                            crs = terra::crs(temperature_raster))
+regional_cells <- unlist(h3jsr::polygon_to_cells(sf::st_as_sf(region), res = 2),
+                         use.names = FALSE)
+h3_list_res <- data_raster_to_h3(h3_address = regional_cells, raster_list = raster_list)
 
 head(h3_list_res$temperature)
 ```
@@ -171,7 +183,7 @@ gen3sis2::plot_space_overview(space)
 Now, if we create an `h3` spaces using the same `raster_list`, the results will be much better:
 
 ```{r}
-h3_list <- data_raster_to_h3(res = 2, raster_list = raster_list)
+h3_list <- data_raster_to_h3(h3_address = regional_cells, raster_list = raster_list)
 
 create_spaces_h3(
     h3_list = h3_list,

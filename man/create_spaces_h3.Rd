@@ -2,7 +2,7 @@
 % Please edit documentation in R/create_space.R
 \name{create_spaces_h3}
 \alias{create_spaces_h3}
-\title{create an spaces input from a named list of H3 datasets and user defined cost function}
+\title{Create gen3sis2 inputs from H3 cells}
 \usage{
 create_spaces_h3(
   h3_list,
@@ -11,48 +11,53 @@ create_spaces_h3(
   full_dists = FALSE,
   overwrite_output = FALSE,
   verbose = FALSE,
-  duration = list(from = NA, to = NA, by = NA, unit = "Ma"),
+  duration = list(from = NA, to = 0, by = 1, unit = "Myr"),
   geodynamic = NULL,
   ...
 )
 }
 \arguments{
-\item{h3_list}{named list  of H3 datasets. Starting from the past towards the present.
-NOTE: the list names are important since these are the environmental names}
+\item{h3_list}{Named list of data frames, one per environmental variable.
+Each contains \code{h3_address}, \code{x}, \code{y} and one column per timestep, oldest
+first. Use the same unique H3 addresses in the same row order throughout.
+A missing value in any variable marks the cell uninhabitable.}
 
-\item{cost_function}{function that returns a cost value between a pair of sites (neighbors) that should have the following signature:
- \code{cost_function <-
- function(src, src_habitable, dest, dest_habitable){
- rules for environmental factors to be considered (e.g. elevation)
- return(cost value)
-}}
-where: **src** is a vector of environmental conditions for the origin sites,
-**src_habitable** (TRUE or FALSE) for habitable condition of the origin sites,
-**dest** is a vector of environmental conditions for the destination site, dest_habitable  (TRUE or FALSE) for habitable condition of the destination cell}
+\item{cost_function}{Function \verb{(source, dest)} returning cost per metre,
+or \code{Inf} to block movement. Both arguments contain \code{index},
+\code{coordinates}, \code{value} (named environmental values), and \code{habitable}.}
 
-\item{output_directory}{path for storing the gen3sis ready space (i.e. space.rds, metadata.txt and full- and/or local_distance folders)}
+\item{output_directory}{Directory for \code{spaces.rds} and distance matrices.}
 
-\item{full_dists}{should a full distance matrix be calculated? TRUE or FALSE? Default is FALSE.
-If TRUE calculates the entire distance matrix for every time-step and between all habitable cells
-(faster CPU time, higher storage required).
-If FALSE (default), only local distances are calculated (slower CPU time when simulating but smaller gen3sis space size)}
+\item{full_dists}{Whether to also compute full shortest-path matrices.}
 
-\item{overwrite_output}{TRUE or FALSE}
+\item{overwrite_output}{Whether to replace an existing output directory.}
 
-\item{verbose}{print distance calculation progress (default: FALSE)}
+\item{verbose}{Print distance calculation progress.}
 
-\item{duration}{list with from, to, by and unit. Default is from -latest time to zero by 1 Ma}
+\item{duration}{List with \code{from}, \code{to}, \code{by}, and \code{unit}, matching the
+timestep columns. An \code{NA} interval or unit defaults to 1 or \code{"Myr"},
+respectively. A missing endpoint is inferred from the other endpoint
+using \verb{(number of timesteps - 1) * by}. If both are missing, \code{to}
+defaults to 0.}
 
-\item{geodynamic}{True or False, if the space is dynamic (e.g. sea-level change) or static. Default is NULL,
-i.e. deciding final value based on the input data using \code{?is_geodynamic}.}
+\item{geodynamic}{Logical override or \code{NULL} to infer from changes in
+environmental values or habitability. \code{FALSE} uses first-timestep
+distances and warns if the environment changes.}
 
-\item{...}{Additional arguments for the creation of H3 spaces.}
+\item{...}{Additional arguments passed to \code{\link[gen3sis2:create_spaces]{gen3sis2::create_spaces()}}.}
 }
 \value{
-no return object. This function saves the space input files for gen3sis at the output_directory
+Invisibly returns \code{NULL} and writes gen3sis2 input files. Local
+matrices use \verb{[destination, source]}. Full matrices use
+\verb{[source, destination]} and index habitable sites by ID.
 }
 \description{
-create an spaces input from a named list of H3 datasets and user defined cost function
+Create gen3sis2 inputs from H3 cells
+}
+\details{
+Direct movement costs are the callback's cost per metre multiplied
+by the geodesic distance between the supplied cell coordinates.
+The builder reuses one-ring edges and their lengths across timesteps.
 }
 \examples{
 \dontrun{

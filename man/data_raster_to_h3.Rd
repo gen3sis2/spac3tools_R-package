@@ -2,31 +2,39 @@
 % Please edit documentation in R/create_space.R
 \name{data_raster_to_h3}
 \alias{data_raster_to_h3}
-\title{Creates a list of H3 data.frame}
+\title{Extract raster values onto an H3 domain}
 \usage{
-data_raster_to_h3(h3_address = NULL, res = NULL, raster_list)
+data_raster_to_h3(
+  h3_address = NULL,
+  res = NULL,
+  raster_list,
+  method = c("centroid", "area_weighted")
+)
 }
 \arguments{
-\item{h3_address}{character. A set of H3 cell addresses. If provided
-together with \code{res}, the resolution is ignored.}
+\item{h3_address}{Optional vector of unique H3 addresses. Supplied addresses
+define the domain and row order.}
 
-\item{res}{integer. H3 resolution at which to generate cells covering the
-globe. Only used if \code{h3_address} is \code{NULL}.}
+\item{res}{H3 resolution used to generate a global grid when addresses
+are omitted. For a regional domain, select H3 addresses before extraction.}
 
-\item{raster_list}{list of named list(s) of raster(s) or raster file(s) name(s). Starting from the past towards the present.
-NOTE: the list names are important since these are the environmental names}
+\item{raster_list}{Named list of \code{SpatRaster} objects or raster filenames,
+one element per environmental variable. Each raster's layers are ordered
+from oldest to newest and must have a defined CRS.}
+
+\item{method}{\code{"centroid"} samples each cell centre. \code{"area_weighted"}
+computes a weighted mean of numeric raster values across the whole H3
+polygon using exact raster-cell overlap fractions and cell areas.
+Missing values contribute no weight for that layer.}
 }
 \value{
-A named list of data frames. Each data frame corresponds to one
-  element of \code{raster_list} and contains:
-  \itemize{
-    \item the H3 cell identifier,
-    \item extracted raster values for each layer,
-    \item centroid coordinates (\code{x}, \code{y}).
-  }
+Named list of data frames with the same H3 rows in each table,
+layer columns \code{ts_1}, \code{ts_2}, and so on, and geographic centroid
+coordinates \code{x} and \code{y}. Values are \code{NA} when a layer has no data
+at the centre or no valid overlap, depending on the extraction method.
 }
 \description{
-Creates a list of H3 data.frame
+Extract raster values onto an H3 domain
 }
 \examples{
 \dontrun{

@@ -215,6 +215,17 @@ create_spaces_points <- function(point_list, coords, edges, cost_function,
 
 
 
+#' Resolve whether a space needs distances for every timestep
+#'
+#' @param geodynamic Logical override or `NULL` to infer from the inputs.
+#' @param env List of environmental tables with two reference coordinate
+#'   columns followed by one value column per timestep.
+#' @param n_steps Number of timesteps to compare.
+#' @param coords,edges Optional lists of point coordinates and undirected
+#'   edge matrices. A single element is reused across timesteps.
+#' @return A logical indicating whether to calculate timestep-specific
+#'   distances. An explicit `FALSE` is honored and warns when inputs change.
+#' @noRd
 resolve_spaces_geodynamic <- function(geodynamic, env, n_steps, coords = NULL,
                                       edges = NULL) {
   if (isTRUE(geodynamic)) return(TRUE)
